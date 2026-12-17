@@ -47,31 +47,31 @@ M.applets = {
     "zcat",
 }
 
--- Each winbash version pins the exact upstream archives and SHA-256 digests
--- for both Windows architectures (windows-amd64 and windows-arm64).
+-- Each winbash version pins the exact mirrored release URLs and SHA-256
+-- digests for both Windows architectures (windows-amd64 and windows-arm64).
 M.releases = {
     ["1.0.0"] = {
         niubash = {
             ["windows-amd64"] = {
                 name = "niubash-v1.5.1-win-x64.tar.gz",
-                url = "https://github.com/unixwin/niubash/releases/download/v1.5.1/niubash-v1.5.1-win-x64.tar.gz",
+                url = "https://github.com/omergoktas/mise-winbash/releases/download/niubash-v1.5.1/niubash-v1.5.1-win-x64.tar.gz",
                 sha256 = "d3f5141172585cf7a2e31d21f4ad61d0514b74292ce499eef86c0e3d178d01a8",
             },
             ["windows-arm64"] = {
                 name = "niubash-v1.5.1-win-arm64.tar.gz",
-                url = "https://github.com/unixwin/niubash/releases/download/v1.5.1/niubash-v1.5.1-win-arm64.tar.gz",
+                url = "https://github.com/omergoktas/mise-winbash/releases/download/niubash-v1.5.1/niubash-v1.5.1-win-arm64.tar.gz",
                 sha256 = "50f2b32cf74983c2eaa0c591196503db3cc00e92c0aac8b63ab60cf6a560123c",
             },
         },
         busybox = {
             ["windows-amd64"] = {
                 name = "busybox-w64-FRP-6354-g5f09fb446.exe",
-                url = "https://frippery.org/files/busybox/busybox-w64-FRP-6354-g5f09fb446.exe",
+                url = "https://github.com/omergoktas/mise-winbash/releases/download/busybox-w32-FRP-6354-g5f09fb446/busybox-w64-FRP-6354-g5f09fb446.exe",
                 sha256 = "95343c871869cc0ab57ecec26b2f9af0370eb9c954f7e5ddd017163e4e0d09a0",
             },
             ["windows-arm64"] = {
                 name = "busybox-w64a-FRP-6354-g5f09fb446.exe",
-                url = "https://frippery.org/files/busybox/busybox-w64a-FRP-6354-g5f09fb446.exe",
+                url = "https://github.com/omergoktas/mise-winbash/releases/download/busybox-w32-FRP-6354-g5f09fb446/busybox-w64a-FRP-6354-g5f09fb446.exe",
                 sha256 = "ef426a4967f0a4657343242e85c290a8fb3272c6145c230439c587a0a97f9969",
             },
         },
@@ -100,13 +100,19 @@ local function copy_atomic(src, dst)
     reader:close()
 
     local partial = dst .. ".tmp-" .. unique()
-    local writer, werr = io.open(partial, "wb")
-    if not writer then
-        error("cannot write " .. partial .. ": " .. tostring(werr), 0)
+    local ok, err = pcall(function()
+        local writer, werr = io.open(partial, "wb")
+        if not writer then
+            error("cannot write " .. partial .. ": " .. tostring(werr), 0)
+        end
+        writer:write(data)
+        writer:close()
+        move_replace(partial, dst)
+    end)
+    if not ok then
+        os.remove(partial)
+        error(err, 0)
     end
-    writer:write(data)
-    writer:close()
-    move_replace(partial, dst)
 end
 
 local function home_dir()
@@ -257,19 +263,13 @@ function M.env_keys(root, options)
     if RUNTIME.osType ~= "windows" then
         return {}
     end
-    local rc_policy = optional_string(options, "rc_policy") or "bashrc-fallback"
-    local histfile = optional_string(options, "histfile")
-    if not histfile then
-        local home = home_dir()
-        if home then
-            histfile = home:gsub("\\", "/") .. "/.bash_history"
-        end
-    end
+    local home = home_dir()
+    local histfile = home and (home:gsub("\\", "/") .. "/.bash_history") or nil
     local inputrc = optional_string(options, "inputrc")
 
     local keys = {
         { key = "NIU_UPDATE_CHECK", value = "0" },
-        { key = "NIU_RC_POLICY", value = rc_policy },
+        { key = "NIU_RC_POLICY", value = "bashrc-fallback" },
     }
     if histfile then
         keys[#keys + 1] = { key = "HISTFILE", value = histfile }

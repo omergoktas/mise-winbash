@@ -6,7 +6,7 @@
 -- Windows under versioned winbash releases.
 PLUGIN = {
     name = "winbash",
-    version = "1.0.0",
+    version = "1.1.0",
     description = "Native Bash and Unix utilities for Windows",
     homepage = "https://github.com/omergoktas/mise-winbash",
     license = "MIT",

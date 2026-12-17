@@ -3,7 +3,7 @@
 -- Copyright (c) 2026 Ömer Göktaş
 
 -- Hands mise no download: PostInstall downloads and SHA-256-verifies the
--- pinned upstream archives for this winbash release itself.
+-- mirrored archives for this winbash release itself.
 function PLUGIN:PreInstall(ctx)
     local winbash = require("winbash")
     winbash.validate_version(ctx.version)
