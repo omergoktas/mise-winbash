@@ -91,6 +91,33 @@ local function move_replace(src, dst)
     assert(os.rename(src, dst))
 end
 
+local function rename(src, dst)
+    local ok, moved, why = pcall(os.rename, src, dst)
+    if ok and moved then
+        return true
+    end
+    return false, ok and why or moved
+end
+
+local function verified(path, spec)
+    return file.exists(path) and pcall(checksum.verify, path, "sha256:" .. spec.sha256)
+end
+
+-- Moves each file of an unpacked tree that the install lacks into place, so
+-- a repair brings back a file deleted from a folder that stayed.
+local function fill_missing(from, to)
+    for _, entry in ipairs(file.list(from)) do
+        local name = entry:match("([^\\/]+)[\\/]*$")
+        local source, target = file.join_path(from, name), file.join_path(to, name)
+        if file.stat(source).is_dir then
+            fill_missing(source, target)
+        elseif not file.exists(target) then
+            file.mkdir(to)
+            file.move(source, target)
+        end
+    end
+end
+
 local function copy_atomic(src, dst)
     local reader, rerr = io.open(src, "rb")
     if not reader then
@@ -159,7 +186,7 @@ end
 local function download_verified(spec, cache_dir)
     file.mkdir(cache_dir)
     local cached = file.join_path(cache_dir, spec.name)
-    if file.exists(cached) and pcall(checksum.verify, cached, "sha256:" .. spec.sha256) then
+    if verified(cached, spec) then
         return cached
     end
     local partial = cached .. ".tmp-" .. unique()
@@ -174,7 +201,16 @@ local function download_verified(spec, cache_dir)
         os.remove(partial)
         error("SHA-256 verification failed for " .. spec.name .. ": " .. tostring(err_sum), 0)
     end
-    move_replace(partial, cached)
+    -- Windows refuses to replace a file another install has open.
+    if not rename(partial, cached) and not verified(cached, spec) then
+        pcall(os.remove, cached)
+        local moved, why = rename(partial, cached)
+        if not moved then
+            pcall(os.remove, partial)
+            error("cannot put " .. spec.name .. " in " .. cache_dir .. ": " .. tostring(why), 0)
+        end
+    end
+    pcall(os.remove, partial)
     return cached
 end
 
@@ -197,7 +233,15 @@ function M.install(root, version)
 
     if not file.exists(file.join_path(root, "niu.exe")) or not file.exists(file.join_path(bin_dir, "bash.exe")) then
         local archive = download_verified(niubash, cache_dir)
-        archiver.decompress(archive, root, { strip_components = 1 })
+        local unpacked = file.join_path(root, ".tmp-" .. unique())
+        local ok, err = pcall(function()
+            archiver.decompress(archive, unpacked, { strip_components = 1 })
+            fill_missing(unpacked, root)
+        end)
+        pcall(file.remove, unpacked, { recursive = true })
+        if not ok then
+            error(err, 0)
+        end
         if not file.exists(file.join_path(root, "niu.exe")) or not file.exists(file.join_path(bin_dir, "bash.exe")) then
             error("winbash archive unpacked without niu.exe or winuxcmd/bin/bash.exe", 0)
         end
